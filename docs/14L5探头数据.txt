@@ -1,0 +1,8 @@
+Form factor: Linear
+Design: Multi-D, Piezoceramic
+Gesture detection: No
+Bandwidth: 4.8-13.6 MHz
+Maximum depth: 80 mm
+Field of view: 38.2 mm
+Physical footprint: 49.58 x 12.89 mm
+Total weight: 726.9 gm
