@@ -231,8 +231,9 @@ def save_bmode_gif(bmode_frames, x_cm, z_cm, output_path,
 
     plt.close(fig)
 
-def main():
-    path = Path(FILE_PATH)
+def process_file(path, output_dir, show_first=False):
+    """处理单个 rfd 文件：生成 GIF + 中间帧 PNG"""
+    path = Path(path)
     chunks = scan_chunks(path)
 
     strf = parse_strf(read_chunk_data(path, get_first_chunk(chunks, 'strf')))
@@ -241,6 +242,7 @@ def main():
     rfbd = parse_rfbd_basic(read_chunk_data(path, get_first_chunk(chunks, 'rfbd')))
     db_chunks = get_all_chunks(chunks, '00db')
 
+    print(f"\n=== {path.name} ===")
     print("samplingRate =", strf['samplingRate'])
     print("vectorHeaderLengthBytes =", strf['vectorHeaderLengthBytes'])
     print("NumSamplesPerVector =", rfbd['NumSamplesPerVector'])
@@ -279,27 +281,27 @@ def main():
     print(f"All {len(bmode_frames)} frames processed.")
 
     # 显示第一帧
-    display_bmode(
-        bmode_frames[0], x_cm, z_crop,
-        title="B-mode (frame 1)",
-        db_min=-55, db_max=0, lateral_smooth_sigma=0.6
-    )
+    if show_first:
+        display_bmode(
+            bmode_frames[0], x_cm, z_crop,
+            title=f"B-mode - {path.name} (frame 1)",
+            db_min=-55, db_max=0, lateral_smooth_sigma=0.6
+        )
 
     # 保存 GIF
-    output_dir = Path(r"D:\Projects\AI\rfd\output")
     output_dir.mkdir(parents=True, exist_ok=True)
-    output_path = output_dir / f"{path.stem}.gif"
+    gif_path = output_dir / f"{path.stem}.gif"
 
-    print(f"Saving GIF to {output_path} ...")
+    print(f"Saving GIF to {gif_path} ...")
     save_bmode_gif(
-        bmode_frames, x_cm, z_crop, output_path,
+        bmode_frames, x_cm, z_crop, gif_path,
         db_min=-55, db_max=0, lateral_smooth_sigma=0.6,
         duration_ms=100
     )
-    print(f"GIF saved: {output_path}")
+    print(f"GIF saved: {gif_path}")
 
     # 保存中间帧为 PNG
-    mid_idx = len(bmode_frames) // 2  # 0-based，12帧时为6（第7帧）
+    mid_idx = len(bmode_frames) // 2
     mid_bmode = bmode_frames[mid_idx]
     img = np.clip(mid_bmode, -55, 0)
     img = (img - (-55)) / (0 - (-55))
@@ -315,12 +317,27 @@ def main():
     )
     ax.set_xlabel("Lateral (cm)")
     ax.set_ylabel("Depth (cm)")
-    ax.set_title(f"B-mode (frame {mid_idx + 1}/{len(bmode_frames)})")
+    ax.set_title(f"B-mode - {path.name} (frame {mid_idx + 1}/{len(bmode_frames)})")
     fig.tight_layout()
     mid_path = output_dir / f"{path.stem}_frame{mid_idx + 1}.png"
     fig.savefig(mid_path, dpi=150)
     plt.close(fig)
     print(f"Mid-frame image saved: {mid_path}")
+
+
+def main():
+    input_dir = Path(r"D:\Projects\AI\rfd\rfdFiles")
+    output_dir = Path(r"D:\Projects\AI\rfd\output")
+
+    rfd_files = sorted(input_dir.glob("*.rfd"))
+    if not rfd_files:
+        print(f"No .rfd files found in {input_dir}")
+        return
+
+    print(f"Found {len(rfd_files)} .rfd file(s) in {input_dir}")
+    for rfd_path in rfd_files:
+        process_file(rfd_path, output_dir, show_first=True)
+    print(f"\nDone. All files processed. Output in {output_dir}")
 
 if __name__ == "__main__":
     main()
