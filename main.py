@@ -1,6 +1,7 @@
 import struct
 import numpy as np
 import matplotlib.pyplot as plt
+from matplotlib.animation import PillowWriter
 from scipy.signal import hilbert
 from scipy.ndimage import gaussian_filter
 from pathlib import Path
@@ -161,6 +162,14 @@ def crop_depth(bmode, z_cm, z_min_cm, z_max_cm):
     mask = (z_cm >= z_min_cm) & (z_cm <= z_max_cm)
     return bmode[:, mask], z_cm[mask]
 
+def process_frame(raw_bytes, vec_header_len, samples_per_vector, db_min=-55, db_max=0,
+                  lateral_smooth_sigma=0.6):
+    """单帧处理：提取 RF → 两两平均 → B-mode → 裁剪深度 → 返回可显示的归一化图像"""
+    _, rf = extract_vectors_from_00db(raw_bytes, vec_header_len, samples_per_vector)
+    rf2 = pair_average_vectors(rf)
+    bmode_db = rf_to_bmode_db(rf2)
+    return bmode_db, rf2
+
 def display_bmode(
     bmode_db, x_cm, z_cm, title="B-mode",
     db_min=-55, db_max=0, lateral_smooth_sigma=0.6
@@ -188,6 +197,40 @@ def display_bmode(
     plt.tight_layout()
     plt.show()
 
+def save_bmode_gif(bmode_frames, x_cm, z_cm, output_path,
+                   db_min=-55, db_max=0, lateral_smooth_sigma=0.6,
+                   duration_ms=100):
+    """将所有 B-mode 帧保存为 GIF 动图"""
+    fig, ax = plt.subplots(figsize=(7, 6))
+
+    def render_img(bmode_db):
+        img = np.clip(bmode_db, db_min, db_max)
+        img = (img - db_min) / (db_max - db_min)
+        if lateral_smooth_sigma is not None and lateral_smooth_sigma > 0:
+            img = gaussian_filter(img, sigma=(lateral_smooth_sigma, 0))
+        return img
+
+    im = ax.imshow(
+        render_img(bmode_frames[0]).T,
+        cmap='gray',
+        aspect='auto',
+        extent=[x_cm[0], x_cm[-1], z_cm[-1], z_cm[0]],
+        vmin=0, vmax=1
+    )
+    ax.set_xlabel("Lateral (cm)")
+    ax.set_ylabel("Depth (cm)")
+    title = ax.set_title(f"Frame 1/{len(bmode_frames)}")
+    fig.tight_layout()
+
+    writer = PillowWriter(fps=1000 / duration_ms)
+    with writer.saving(fig, str(output_path), dpi=100):
+        for i, bmode_db in enumerate(bmode_frames):
+            im.set_data(render_img(bmode_db).T)
+            title.set_text(f"Frame {i + 1}/{len(bmode_frames)}")
+            writer.grab_frame()
+
+    plt.close(fig)
+
 def main():
     path = Path(FILE_PATH)
     chunks = scan_chunks(path)
@@ -204,52 +247,56 @@ def main():
     print("NumVectorsPerFrame =", rfbd['NumVectorsPerFrame'])
     print("DisplayedAxialSpanCm =", rfbm['DisplayedAxialSpanCm'])
     print("RfAxialSpanCm =", rfgi['RfAxialSpanCm'])
+    print("NumFramesAcquired =", rfgi['NumFramesAcquired'])
     print("00db frames found =", len(db_chunks))
 
-    raw0 = read_chunk_data(path, db_chunks[0])
-
-    headers, rf = extract_vectors_from_00db(
-        raw0,
-        vec_header_len=strf['vectorHeaderLengthBytes'],
-        samples_per_vector=rfbd['NumSamplesPerVector']
-    )
-
-    print("RF shape =", rf.shape)
-    print("RF min/max =", rf.min(), rf.max())
-
-    # 先两两平均
-    rf2 = pair_average_vectors(rf)
-    print("Pair-averaged RF shape =", rf2.shape)
-
-    # 轴向坐标
+    # 坐标计算（所有帧共用）
     fs = strf['samplingRate']
     dz_cm = (C / (2 * fs)) * 100.0
-    z_cm = rfgi['RfAxialMinCm'] + np.arange(rf2.shape[1]) * dz_cm
+    rf_z_cm = rfgi['RfAxialMinCm'] + np.arange(rfbd['NumSamplesPerVector']) * dz_cm
 
-    # 横向坐标：用显示宽度来铺
     x_cm = np.linspace(
         rfbm['DisplayedLateralMin'],
         rfbm['DisplayedLateralMin'] + rfbm['DisplayedLateralSpan'],
-        rf2.shape[0]
+        (rfbd['NumVectorsPerFrame'] // 2) * 2 // 2  # pair_average 后的向量数
     )
 
-    # B-mode
-    bmode_db = rf_to_bmode_db(rf2)
-
-    # 只保留机器屏幕显示深度
     z0 = rfbm['DisplayedAxialMinCm']
     z1 = rfbm['DisplayedAxialMinCm'] + rfbm['DisplayedAxialSpanCm']
-    bmode_crop, z_crop = crop_depth(bmode_db, z_cm, z0, z1)
 
+    # 处理所有帧
+    vec_header_len = strf['vectorHeaderLengthBytes']
+    samples_per_vector = rfbd['NumSamplesPerVector']
+
+    bmode_frames = []
+    for i, chunk in enumerate(db_chunks):
+        raw = read_chunk_data(path, chunk)
+        bmode_db, rf2 = process_frame(raw, vec_header_len, samples_per_vector)
+        bmode_crop, z_crop = crop_depth(bmode_db, rf_z_cm, z0, z1)
+        bmode_frames.append(bmode_crop)
+        print(f"  processed frame {i + 1}/{len(db_chunks)}")
+
+    print(f"All {len(bmode_frames)} frames processed.")
+
+    # 显示第一帧
     display_bmode(
-        bmode_crop,
-        x_cm,
-        z_crop,
-        title="B-mode (pair-averaged, cropped to displayed depth)",
-        db_min=-55,
-        db_max=0,
-        lateral_smooth_sigma=0.6
+        bmode_frames[0], x_cm, z_crop,
+        title="B-mode (frame 1)",
+        db_min=-55, db_max=0, lateral_smooth_sigma=0.6
     )
+
+    # 保存 GIF
+    output_dir = Path(r"D:\Projects\AI\rfd\output")
+    output_dir.mkdir(parents=True, exist_ok=True)
+    output_path = output_dir / f"{path.stem}.gif"
+
+    print(f"Saving GIF to {output_path} ...")
+    save_bmode_gif(
+        bmode_frames, x_cm, z_crop, output_path,
+        db_min=-55, db_max=0, lateral_smooth_sigma=0.6,
+        duration_ms=100
+    )
+    print(f"GIF saved: {output_path}")
 
 if __name__ == "__main__":
     main()
