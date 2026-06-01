@@ -298,5 +298,29 @@ def main():
     )
     print(f"GIF saved: {output_path}")
 
+    # 保存中间帧为 PNG
+    mid_idx = len(bmode_frames) // 2  # 0-based，12帧时为6（第7帧）
+    mid_bmode = bmode_frames[mid_idx]
+    img = np.clip(mid_bmode, -55, 0)
+    img = (img - (-55)) / (0 - (-55))
+    img = gaussian_filter(img, sigma=(0.6, 0))
+
+    fig, ax = plt.subplots(figsize=(7, 6))
+    ax.imshow(
+        img.T,
+        cmap='gray',
+        aspect='auto',
+        extent=[x_cm[0], x_cm[-1], z_crop[-1], z_crop[0]],
+        vmin=0, vmax=1
+    )
+    ax.set_xlabel("Lateral (cm)")
+    ax.set_ylabel("Depth (cm)")
+    ax.set_title(f"B-mode (frame {mid_idx + 1}/{len(bmode_frames)})")
+    fig.tight_layout()
+    mid_path = output_dir / f"{path.stem}_frame{mid_idx + 1}.png"
+    fig.savefig(mid_path, dpi=150)
+    plt.close(fig)
+    print(f"Mid-frame image saved: {mid_path}")
+
 if __name__ == "__main__":
     main()
