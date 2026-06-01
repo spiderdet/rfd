@@ -138,6 +138,47 @@ def extract_vectors_from_00db(raw_frame_bytes, vec_header_len, samples_per_vecto
 
     return headers, rf
 
+def filter_bmode_vectors(headers, rf):
+    """根据向量头部 field[0] 过滤出 B-mode 向量。
+
+    B-mode 向量位于帧数据开头，其 field[0] 模式为：
+    - 单一值（所有向量相同），或
+    - 两个值交替出现（正负极性）
+
+    非 B-mode 向量（Doppler、M-mode 等）field[0] 值不同，紧跟在 B-mode 之后。
+    """
+    num_vectors = rf.shape[0]
+    field0_vals = np.array([
+        struct.unpack('<I', headers[i, :4].tobytes())[0]
+        for i in range(num_vectors)
+    ])
+
+    # 从首个向量确定 B-mode 的 field[0] 值集合
+    value_A = field0_vals[0]
+    bmode_values = {value_A}
+
+    # 若第二个向量 field[0] 不同，说明是交替极性模式
+    if num_vectors > 1 and field0_vals[1] != value_A:
+        bmode_values.add(field0_vals[1])
+
+    # 从开头连续取属于 B-mode 值集合的向量，遇到非 B-mode 即停止
+    bmode_indices = []
+    for i in range(num_vectors):
+        if field0_vals[i] in bmode_values:
+            bmode_indices.append(i)
+        else:
+            break
+
+    if len(bmode_indices) == num_vectors:
+        return headers, rf
+
+    bmode_indices = np.array(bmode_indices)
+    print(f"    B-mode filter: {len(bmode_indices)}/{num_vectors} vectors "
+          f"(field[0] values: {bmode_values})")
+
+    return headers[bmode_indices], rf[bmode_indices]
+
+
 def pair_average_vectors(rf):
     n2 = (rf.shape[0] // 2) * 2
     return (
@@ -164,8 +205,9 @@ def crop_depth(bmode, z_cm, z_min_cm, z_max_cm):
 
 def process_frame(raw_bytes, vec_header_len, samples_per_vector, db_min=-55, db_max=0,
                   lateral_smooth_sigma=0.6):
-    """单帧处理：提取 RF → 两两平均 → B-mode → 裁剪深度 → 返回可显示的归一化图像"""
-    _, rf = extract_vectors_from_00db(raw_bytes, vec_header_len, samples_per_vector)
+    """单帧处理：提取 RF → 过滤 B-mode → 两两平均 → B-mode"""
+    headers, rf = extract_vectors_from_00db(raw_bytes, vec_header_len, samples_per_vector)
+    headers, rf = filter_bmode_vectors(headers, rf)
     rf2 = pair_average_vectors(rf)
     bmode_db = rf_to_bmode_db(rf2)
     return bmode_db, rf2
@@ -257,26 +299,32 @@ def process_file(path, output_dir, show_first=False):
     dz_cm = (C / (2 * fs)) * 100.0
     rf_z_cm = rfgi['RfAxialMinCm'] + np.arange(rfbd['NumSamplesPerVector']) * dz_cm
 
-    x_cm = np.linspace(
-        rfbm['DisplayedLateralMin'],
-        rfbm['DisplayedLateralMin'] + rfbm['DisplayedLateralSpan'],
-        (rfbd['NumVectorsPerFrame'] // 2) * 2 // 2  # pair_average 后的向量数
-    )
-
     z0 = rfbm['DisplayedAxialMinCm']
     z1 = rfbm['DisplayedAxialMinCm'] + rfbm['DisplayedAxialSpanCm']
 
-    # 处理所有帧
+    # 先处理第一帧，获取实际 B-mode 向量数（过滤后）
     vec_header_len = strf['vectorHeaderLengthBytes']
     samples_per_vector = rfbd['NumSamplesPerVector']
+    raw0 = read_chunk_data(path, db_chunks[0])
+    bmode_db0, rf2_0 = process_frame(raw0, vec_header_len, samples_per_vector)
+    bmode_crop0, z_crop = crop_depth(bmode_db0, rf_z_cm, z0, z1)
 
-    bmode_frames = []
-    for i, chunk in enumerate(db_chunks):
+    # 横向坐标：用实际 pair_average 后的向量数
+    x_cm = np.linspace(
+        rfbm['DisplayedLateralMin'],
+        rfbm['DisplayedLateralMin'] + rfbm['DisplayedLateralSpan'],
+        rf2_0.shape[0]
+    )
+
+    bmode_frames = [bmode_crop0]
+    print(f"  processed frame 1/{len(db_chunks)}")
+
+    for i, chunk in enumerate(db_chunks[1:], start=2):
         raw = read_chunk_data(path, chunk)
         bmode_db, rf2 = process_frame(raw, vec_header_len, samples_per_vector)
-        bmode_crop, z_crop = crop_depth(bmode_db, rf_z_cm, z0, z1)
+        bmode_crop, _ = crop_depth(bmode_db, rf_z_cm, z0, z1)
         bmode_frames.append(bmode_crop)
-        print(f"  processed frame {i + 1}/{len(db_chunks)}")
+        print(f"  processed frame {i}/{len(db_chunks)}")
 
     print(f"All {len(bmode_frames)} frames processed.")
 
