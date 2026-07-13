@@ -6,7 +6,7 @@ from scipy.signal import hilbert
 from scipy.ndimage import gaussian_filter
 from pathlib import Path
 
-FILE_PATH = r"D:\Projects\AI\rfd\rfdFiles\your_file.rfd"
+FILE_PATH = Path(__file__).parent / "rfdFiles" / "your_file.rfd"
 C = 1540.0  # m/s
 
 def scan_chunks(path):
@@ -374,8 +374,8 @@ def process_file(path, output_dir, show_first=False):
 
 
 def main():
-    input_dir = Path(r"D:\Projects\self\bei\rfd\rfdFiles\0613")
-    output_dir = Path(r"D:\Projects\self\bei\rfd\output\0613")
+    input_dir = Path(__file__).parent / "rfdFiles" / "0613"
+    output_dir = Path(__file__).parent / "output" / "0613"
 
     rfd_files = sorted(input_dir.glob("*.rfd"))
     if not rfd_files:

@@ -503,8 +503,8 @@ def analyze_differences(rfd_path, ref_img_path, frame_idx, output_dir):
 # ── 主函数 ──────────────────────────────────────────────────────
 
 def main():
-    input_dir = Path(r"D:\Projects\self\bei\rfd\rfdFiles\0613")
-    analysis_dir = Path(r"D:\Projects\self\bei\rfd\output\0613\analysis")
+    input_dir = Path(__file__).parent / "rfdFiles" / "0613"
+    analysis_dir = Path(__file__).parent / "output" / "0613" / "analysis"
 
     # 三组文件的对应关系
     pairs = [

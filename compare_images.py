@@ -1,9 +1,10 @@
 """比较参考图片和代码生成图片的差异"""
 import numpy as np
 from PIL import Image
+from pathlib import Path
 
-ref_path = r"D:\Projects\self\bei\rfd\rfdFiles\0613\3-20260613131513734.jpg"
-gen_path = r"D:\Projects\self\bei\rfd\output\0613\3-TEST-THY-1_20260613131527_frame6.png"
+ref_path = Path(__file__).parent / "rfdFiles" / "0613" / "3-20260613131513734.jpg"
+gen_path = Path(__file__).parent / "output" / "0613" / "3-TEST-THY-1_20260613131527_frame6.png"
 
 ref_img = np.array(Image.open(ref_path).convert('L'), dtype=np.float64)
 gen_img = np.array(Image.open(gen_path).convert('L'), dtype=np.float64)
