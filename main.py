@@ -374,8 +374,8 @@ def process_file(path, output_dir, show_first=False):
 
 
 def main():
-    input_dir = Path(r"D:\Projects\AI\rfd\rfdFiles")
-    output_dir = Path(r"D:\Projects\AI\rfd\output")
+    input_dir = Path(r"D:\Projects\self\bei\rfd\rfdFiles\0613")
+    output_dir = Path(r"D:\Projects\self\bei\rfd\output\0613")
 
     rfd_files = sorted(input_dir.glob("*.rfd"))
     if not rfd_files:
