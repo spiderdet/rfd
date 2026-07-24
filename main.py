@@ -374,8 +374,8 @@ def process_file(path, output_dir, show_first=False):
 
 
 def main():
-    input_dir = Path(__file__).parent / "rfdFiles" / "0613"
-    output_dir = Path(__file__).parent / "output" / "0613"
+    input_dir = Path(__file__).parent / "rfdFiles" / "7.24"
+    output_dir = Path(__file__).parent / "output" / "7.24"
 
     rfd_files = sorted(input_dir.glob("*.rfd"))
     if not rfd_files:
